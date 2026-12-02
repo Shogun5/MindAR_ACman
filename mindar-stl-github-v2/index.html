@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>MindAR + STL 3D 模型檢視器</title>
+
+  <!-- PWA Manifest -->
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+
+  <!-- A-Frame 與 MindAR -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+  <script>
+    AFRAME.registerComponent('stl-model', {
+      schema: {
+        src: { type: 'string' },
+        color: { type: 'color', default: '#3b82f6' },
+        metalness: { type: 'number', default: 0.2 },
+        roughness: { type: 'number', default: 0.5 }
+      },
+      init: function () {
+        if (!this.data.src) return;
+
+        import('https://unpkg.com/three@0.158.0/examples/jsm/loaders/STLLoader.js')
+          .then(({ STLLoader }) => {
+            const loader = new STLLoader();
+            loader.load(
+              this.data.src,
+              (geometry) => {
+                geometry.computeBoundingBox();
+                const box = geometry.boundingBox;
+                const center = new THREE.Vector3();
+                box.getCenter(center);
+
+                // 將模型底部對齊 Z = 0，平貼於辨識圖卡上方
+                geometry.translate(-center.x, -center.y, -box.min.z);
+                geometry.computeVertexNormals();
+
+                // 自動縮放至圖卡寬度的 0.8 倍
+                const size = new THREE.Vector3();
+                box.getSize(size);
+                const maxDim = Math.max(size.x, size.y, size.z);
+                const normalizeScale = maxDim > 0 ? 0.8 / maxDim : 1;
+
+                const material = new THREE.MeshStandardMaterial({
+                  color: this.data.color,
+                  metalness: this.data.metalness,
+                  roughness: this.data.roughness
+                });
+
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.scale.set(normalizeScale, normalizeScale, normalizeScale);
+                this.el.setObject3D('mesh', mesh);
+              },
+              undefined,
+              (err) => console.error('STL 載入失敗:', err)
+            );
+          });
+      }
+    });
+  </script>
+
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    #hint {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      z-index: 10;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="hint">請將鏡頭對準辨識圖卡</div>
+
+  <a-scene
+    mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.0001; filterBeta: 0.001;"
+    color-space="sRGB"
+    renderer="colorManagement: true, physicallyCorrectLights: true"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false"
+  >
+    <a-light type="ambient" color="#ffffff" intensity="0.8"></a-light>
+    <a-light type="directional" color="#ffffff" intensity="1.2" position="1 2 3"></a-light>
+
+    <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+
+    <a-entity id="marker-target" mindar-image-target="targetIndex: 0">
+      <a-entity
+        id="my-stl"
+        stl-model="src: ./AcqMan.stl; color: #e11d48; metalness: 0.15; roughness: 0.4;"
+        position="0 0 0"
+        rotation="0 0 0"
+        scale="1 1 1"
+      ></a-entity>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    const target = document.querySelector('#marker-target');
+    const hint = document.querySelector('#hint');
+    target.addEventListener('targetFound', () => {
+      hint.textContent = '已辨識到圖卡！';
+    });
+    target.addEventListener('targetLost', () => {
+      hint.textContent = '請將鏡頭對準辨識圖卡';
+    });
+  </script>
+</body>
+</html>
